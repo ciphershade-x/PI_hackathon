@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>App UI</title>
+    <!-- External CSS file -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <header>
+        <h1>Items</h1>
+    </header>
+
+    <main>
+        <!-- Create / Edit form -->
+        <section id="form-section">
+            <h2 id="form-title">Create Item</h2>
+            <form id="item-form" novalidate>
+                <input type="hidden" id="item-id" value="">
+                <label>
+                    Name
+                    <input type="text" id="item-name" required>
+                </label>
+                <label>
+                    Description
+                    <input type="text" id="item-desc">
+                </label>
+                <button type="submit" id="submit-btn">Save</button>
+                <button type="button" id="cancel-btn" hidden>Cancel</button>
+            </form>
+            <div id="form-msg" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- List of items -->
+        <section id="list-section">
+            <h2>All Items</h2>
+            <div id="loading">Loading...</div>
+            <ul id="items-list" aria-live="polite"></ul>
+            <div id="list-msg" role="status"></div>
+        </section>
+    </main>
+
+    <script>
+        // Configure to match your backend
+        const API_BASE = 'http://localhost:5000'; // change as needed
+        const ENDPOINT = '/items'; // change to match backend route
+
+        // Elements
+        const itemsList = document.getElementById('items-list');
+        const loadingEl = document.getElementById('loading');
+        const listMsg = document.getElementById('list-msg');
+
+        const form = document.getElementById('item-form');
+        const formTitle = document.getElementById('form-title');
+        const itemIdInput = document.getElementById('item-id');
+        const nameInput = document.getElementById('item-name');
+        const descInput = document.getElementById('item-desc');
+        const submitBtn = document.getElementById('submit-btn');
+        const cancelBtn = document.getElementById('cancel-btn');
+        const formMsg = document.getElementById('form-msg');
+
+        // Helper: safe fetch with JSON and error handling
+        async function api(path, options = {}) {
+            const url = API_BASE + path;
+            const opts = {
+                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+                ...options
+            };
+            if (opts.body && typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
+            const res = await fetch(url, opts);
+            if (!res.ok) {
+                const text = await res.text();
+                throw new Error(text || res.statusText);
+            }
+            // some endpoints may return empty body
+            const ct = res.headers.get('content-type') || '';
+            return ct.includes('application/json') ? res.json() : null;
+        }
+
+        // CRUD operations (adjust paths if needed)
+        async function fetchItems() {
+            try {
+                loadingEl.style.display = 'block';
+                const data = await api(ENDPOINT, { method: 'GET' });
+                renderList(Array.isArray(data) ? data : []);
+            } catch (err) {
+                listMsg.textContent = 'Error loading items: ' + err.message;
+            } finally {
+                loadingEl.style.display = 'none';
+            }
+        }
+
+        async function createItem(payload) {
+            return api(ENDPOINT, { method: 'POST', body: payload });
+        }
+
+        async function updateItem(id, payload) {
+            return api(`${ENDPOINT}/${encodeURIComponent(id)}`, { method: 'PUT', body: payload });
+        }
+
+        async function deleteItem(id) {
+            return api(`${ENDPOINT}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        }
+
+        // Rendering
+        function renderList(items) {
+            itemsList.innerHTML = '';
+            if (!items.length) {
+                itemsList.innerHTML = '<li>No items yet.</li>';
+                return;
+            }
+            for (const item of items) {
+                const li = document.createElement('li');
+                li.dataset.id = item.id ?? item._id ?? item.uuid ?? '';
+                li.innerHTML = `
+                    <strong class="item-name"></strong>
+                    <div class="item-desc"></div>
+                    <div class="controls">
+                        <button class="edit-btn" type="button">Edit</button>
+                        <button class="delete-btn" type="button">Delete</button>
+                    </div>
+                `;
+                li.querySelector('.item-name').textContent = item.name ?? '(no name)';
+                li.querySelector('.item-desc').textContent = item.description ?? '';
+                itemsList.appendChild(li);
+            }
+        }
+
+        // Form handling
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = itemIdInput.value.trim();
+            const name = nameInput.value.trim();
+            const desc = descInput.value.trim();
+
+            if (!name) {
+                formMsg.textContent = 'Name is required.';
+                return;
+            }
+
+            try {
+                formMsg.textContent = '';
+                const payload = { name, description: desc || undefined };
+                if (id) {
+                    await updateItem(id, payload);
+                    formTitle.textContent = 'Create Item';
+                    itemIdInput.value = '';
+                    cancelBtn.hidden = true;
+                } else {
+                    await createItem(payload);
+                }
+                fetchItems();
+                form.reset();
+            } catch (err) {
+                formMsg.textContent = 'Error saving item: ' + err.message;
+            }
+        });
